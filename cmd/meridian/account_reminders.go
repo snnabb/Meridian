@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// Failure cooldown avoids hammering Telegram every minute during outages.
+var accountReminderFailureCooldown = 20 * time.Minute
+
 // An account opts in by setting reminder_days. Delivery is recorded separately
 // for each expiry/lead time/administrator, so a restart does not send it again.
 func (b *telegramBot) deliverAccountReminders(ctx context.Context, now time.Time) error {
@@ -50,11 +53,20 @@ func (b *telegramBot) deliverAccountReminders(ctx context.Context, now time.Time
 				}
 			}
 			for _, id := range current.AdminIDs {
-				var sent int
-				if err := b.app.db.db.QueryRow(`SELECT COUNT(*) FROM account_reminder_deliveries WHERE account_id=? AND expires_at=? AND reminder_days=? AND chat_id=?`, account.ID, account.ExpiresAt, *account.ReminderDays, id).Scan(&sent); err != nil {
-					return err
+				cooling, coolErr := b.app.db.accountReminderFailureCoolingDown(account.ID, account.ExpiresAt, *account.ReminderDays, id, now)
+				if coolErr != nil {
+					return coolErr
 				}
-				if sent != 0 {
+				if cooling {
+					continue
+				}
+				// Reserve the dedupe slot before send so a successful Telegram
+				// delivery cannot be retried if post-send bookkeeping fails.
+				reserved, reserveErr := b.app.db.reserveAccountReminderDelivery(account.ID, account.ExpiresAt, *account.ReminderDays, id)
+				if reserveErr != nil {
+					return reserveErr
+				}
+				if !reserved {
 					continue
 				}
 				state := fmt.Sprintf("将在 %s 到期", formatSiteAccountExpiryDate(account.ExpiresAt))
@@ -64,14 +76,20 @@ func (b *telegramBot) deliverAccountReminders(ctx context.Context, now time.Time
 				message := fmt.Sprintf("账号到期提醒\n站点：%s\n账号：%s\n%s\n提前提醒：%d 天", site.Name, account.AccountName, state, *account.ReminderDays)
 				keyboard := telegramKeyboard{{telegramButtonFor("✅ 已处理", "reminder:"+strconv.FormatInt(account.ID, 10)+":handled"), telegramButtonFor("🙈 忽略本次", "reminder:"+strconv.FormatInt(account.ID, 10)+":ignored")}, {telegramButtonFor("⏰ 明天再提醒", "reminder:"+strconv.FormatInt(account.ID, 10)+":snooze")}}
 				if err := telegramAPICall(ctx, b.client, b.token, "sendMessage", map[string]any{"chat_id": id, "text": message, "disable_web_page_preview": true, "reply_markup": map[string]any{"inline_keyboard": keyboard}}, nil); err != nil {
+					_ = b.app.db.releaseAccountReminderDelivery(account.ID, account.ExpiresAt, *account.ReminderDays, id)
 					_ = b.app.db.recordAccountReminderAttempt(account.ID, account.ExpiresAt, *account.ReminderDays, id, "failed", err.Error())
 					if deliveryErr == nil {
 						deliveryErr = err
 					}
 					continue
 				}
-				if err := b.app.db.recordAccountReminderSent(account.ID, account.ExpiresAt, *account.ReminderDays, id); err != nil {
-					return err
+				if err := b.app.db.recordAccountReminderAttempt(account.ID, account.ExpiresAt, *account.ReminderDays, id, "sent", ""); err != nil {
+					// Delivery row already reserved; keep it so the message is
+					// not resent even though the attempt ledger write failed.
+					if deliveryErr == nil {
+						deliveryErr = err
+					}
+					continue
 				}
 			}
 		}

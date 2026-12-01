@@ -81,7 +81,10 @@ function renderSites() {
     document.getElementById('btn-site-templates').onclick = showSiteTemplates;
     document.getElementById('btn-sites-bulk').onclick = showSiteBulk;
     document.getElementById('sites-search').addEventListener('input', event => filterSiteCards(event.target.value));
-    document.getElementById('account-lifecycle-filter').addEventListener('change', () => loadSiteAccountReminders());
+    document.getElementById('account-lifecycle-filter').addEventListener('change', () => {
+      loadSiteAccountReminders();
+      filterSiteCards(document.getElementById('sites-search')?.value || '');
+    });
     document.querySelectorAll('[data-site-import-format]').forEach(button => {
       button.onclick = () => {
         const input = document.getElementById('site-import-file');
@@ -368,21 +371,27 @@ async function showSiteImportPreview(format, data) {
   openModal({ closeOnBackdrop: false });
 }
 
+let siteLifecycleFilterIDs = null;
+
 async function loadSiteAccountReminders() {
   const target = document.getElementById('site-account-reminders');
   if (!target || !API.getAccountReminders) return;
   try {
     const filter = document.getElementById('account-lifecycle-filter')?.value || '';
     const rows = API.getAccountRemindersFiltered ? await API.getAccountRemindersFiltered(filter) : await API.getAccountReminders();
+    siteLifecycleFilterIDs = filter ? new Set(rows.map(row => Number(row.site_id)).filter(Number.isSafeInteger)) : null;
     if (!rows.length) {
       target.hidden = true;
       target.innerHTML = '';
+      filterSiteCards(document.getElementById('sites-search')?.value || '');
       return;
     }
     target.hidden = false;
     target.innerHTML = `<span class="site-account-reminder-label">账号 ${filter === 'expired' ? '已到期' : filter === 'expiring' ? '即将到期' : filter === 'disabled' ? '所在站点已停用' : filter === 'no-reminder' ? '未设置提醒' : '状态'}</span>${rows.sort((a, b) => a.days_left - b.days_left).slice(0, 12).map(row => `<span class="reminder-pill ${row.status}">${esc(row.site_name)} · ${esc(row.account.account_name)} · ${row.status === 'expired' ? '已到期' : row.status === 'disabled' ? '站点停用' : !row.reminder_enabled ? '未设置提醒' : `剩余 ${row.days_left} 天`}</span>`).join('')}`;
+    filterSiteCards(document.getElementById('sites-search')?.value || '');
   } catch (_) {
     target.hidden = true;
+    siteLifecycleFilterIDs = null;
   }
 }
 
@@ -417,15 +426,19 @@ async function showAccountReminderRecords() {
 
 function filterSiteCards(query) {
   const needle = String(query || '').trim().toLowerCase();
+  const lifecycleActive = siteLifecycleFilterIDs instanceof Set;
   const grid = document.getElementById('sites-grid');
   if (!grid) return;
-  grid.classList.toggle('is-filtered', !!needle);
+  grid.classList.toggle('is-filtered', !!needle || lifecycleActive);
   grid.querySelectorAll('.site-card').forEach(card => {
-    card.hidden = !!needle && !String(card.dataset.siteSearch || '').includes(needle);
+    const matchesSearch = !needle || String(card.dataset.siteSearch || '').includes(needle);
+    const siteID = Number(card.dataset.siteId);
+    const matchesLifecycle = !lifecycleActive || siteLifecycleFilterIDs.has(siteID);
+    card.hidden = !(matchesSearch && matchesLifecycle);
   });
   grid.querySelectorAll('[data-site-drag-handle]').forEach(handle => {
-    handle.disabled = !!needle;
-    handle.title = needle ? '清除搜索后可调整顺序' : '拖拽调整顺序';
+    handle.disabled = !!needle || lifecycleActive;
+    handle.title = (needle || lifecycleActive) ? '清除筛选后可调整顺序' : '拖拽调整顺序';
   });
 }
 

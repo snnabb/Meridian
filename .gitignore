@@ -33,6 +33,7 @@ Thumbs.db
 
 # Codex / local build artifacts
 .codex-remote-attachments/
+.tools/
 .tmp/
 .tmp-*.patch
 .tmp-*.log

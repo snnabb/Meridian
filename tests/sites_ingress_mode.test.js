@@ -201,6 +201,15 @@ test('site refresh reapplies the current search query after rebuilding cards', (
   assert.match(source, /setupSiteSorting\(grid\);\s*filterSiteCards\(searchQuery\);/);
 });
 
+test('lifecycle filter hides unmatched site cards and stacks with search', () => {
+  const source = loadSitesSource();
+  assert.match(source, /let siteLifecycleFilterIDs = null;/);
+  assert.match(source, /siteLifecycleFilterIDs = filter \? new Set\(rows\.map/);
+  assert.match(source, /account-lifecycle-filter'\)\.addEventListener\('change'/);
+  assert.match(source, /const matchesLifecycle = !lifecycleActive \|\| siteLifecycleFilterIDs\.has\(siteID\);/);
+  assert.match(source, /card\.hidden = !\(matchesSearch && matchesLifecycle\);/);
+});
+
 test('missing upstream header key disables edits but leaves deletion available', () => {
   const { renderUpstreamHeaderRows } = loadHelpers();
   const disabled = renderUpstreamHeaderRows([

@@ -56,11 +56,12 @@ func accountLifecycleState(expiresAt string, reminderDays *int, now time.Time, l
 		return "unknown", 0
 	}
 	days := int(math.Ceil(expires.Sub(now).Hours() / 24))
-	if expires.Before(now) {
+	if !now.Before(expires) {
 		days = int(math.Floor(expires.Sub(now).Hours() / 24))
 		return "expired", days
 	}
-	if reminderDays != nil && now.After(expires.AddDate(0, 0, -*reminderDays)) {
+	// Match deliverAccountReminders: due when now >= expiry - lead days.
+	if reminderDays != nil && !now.Before(expires.AddDate(0, 0, -*reminderDays)) {
 		return "expiring", days
 	}
 	return "active", days
@@ -509,6 +510,50 @@ func (d *DB) recordAccountReminderAttempt(accountID int64, expiresAt string, rem
 	}
 	_, err := d.db.Exec(`INSERT INTO account_reminder_attempts(account_id, expires_at, reminder_days, chat_id, status, error) VALUES(?,?,?,?,?,?)`, accountID, expiresAt, reminderDays, chatID, status, deliveryError)
 	return err
+}
+
+// reserveAccountReminderDelivery claims the dedupe slot before Telegram send so a
+// successful send that fails bookkeeping cannot be retried as a duplicate.
+func (d *DB) reserveAccountReminderDelivery(accountID int64, expiresAt string, reminderDays int, chatID int64) (bool, error) {
+	if accountID <= 0 || strings.TrimSpace(expiresAt) == "" || reminderDays < 0 || reminderDays > 3650 {
+		return false, errors.New("invalid reminder delivery target")
+	}
+	result, err := d.db.Exec(`INSERT OR IGNORE INTO account_reminder_deliveries(account_id, expires_at, reminder_days, chat_id) VALUES(?,?,?,?)`, accountID, expiresAt, reminderDays, chatID)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+func (d *DB) releaseAccountReminderDelivery(accountID int64, expiresAt string, reminderDays int, chatID int64) error {
+	_, err := d.db.Exec(`DELETE FROM account_reminder_deliveries WHERE account_id=? AND expires_at=? AND reminder_days=? AND chat_id=?`, accountID, expiresAt, reminderDays, chatID)
+	return err
+}
+
+func (d *DB) accountReminderFailureCoolingDown(accountID int64, expiresAt string, reminderDays int, chatID int64, now time.Time) (bool, error) {
+	if accountReminderFailureCooldown <= 0 {
+		return false, nil
+	}
+	var attemptedAt string
+	err := d.db.QueryRow(`SELECT attempted_at FROM account_reminder_attempts WHERE account_id=? AND expires_at=? AND reminder_days=? AND chat_id=? AND status='failed' ORDER BY id DESC LIMIT 1`, accountID, expiresAt, reminderDays, chatID).Scan(&attemptedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	parsed, parseErr := time.Parse(time.RFC3339, attemptedAt)
+	if parseErr != nil {
+		parsed, parseErr = time.ParseInLocation("2006-01-02 15:04:05", attemptedAt, time.Local)
+	}
+	if parseErr != nil {
+		return false, nil
+	}
+	return now.Before(parsed.Add(accountReminderFailureCooldown)), nil
 }
 
 func (d *DB) recordAccountReminderSent(accountID int64, expiresAt string, reminderDays int, chatID int64) error {
