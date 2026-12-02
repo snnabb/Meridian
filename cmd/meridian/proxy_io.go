@@ -36,10 +36,23 @@ func originalRequestContext(ctx context.Context) context.Context {
 // metered response writer
 type meteredWriter struct {
 	http.ResponseWriter
-	written    *atomic.Int64
-	cumulative *atomic.Int64
-	meter      *requestTrafficMeter
-	quota      *trafficQuotaState
+	written      *atomic.Int64
+	cumulative   *atomic.Int64
+	meter        *requestTrafficMeter
+	quota        *trafficQuotaState
+	bypassLimits bool
+}
+
+// bypassResponseLimits marks the site writer as carrying a main video stream:
+// bytes are still counted, but never reserved against the traffic quota and
+// never paced by the site speed limit.
+func bypassResponseLimits(w http.ResponseWriter) {
+	switch writer := w.(type) {
+	case *meteredWriter:
+		writer.bypassLimits = true
+	case *rateLimitedWriter:
+		writer.bypassLimits = true
+	}
 }
 
 func addMeteredBytes(primary, cumulative *atomic.Int64, n int) {
@@ -73,6 +86,11 @@ func addMeteredBytesWithMeter(primary, cumulative *atomic.Int64, meter *requestT
 }
 
 func (m *meteredWriter) Write(b []byte) (int, error) {
+	if m.bypassLimits {
+		n, err := m.ResponseWriter.Write(b)
+		addMeteredBytesWithMeter(m.written, m.cumulative, m.meter, false, n)
+		return n, err
+	}
 	quotaTruncated := false
 	var reservation trafficQuotaReservation
 	if m.quota != nil {
@@ -149,12 +167,18 @@ type rateLimitedWriter struct {
 	cumulative     *atomic.Int64
 	meter          *requestTrafficMeter
 	quota          *trafficQuotaState
+	bypassLimits   bool
 	requestWritten int64
 	start          time.Time
 	ctx            context.Context
 }
 
 func (w *rateLimitedWriter) Write(b []byte) (int, error) {
+	if w.bypassLimits {
+		n, err := w.ResponseWriter.Write(b)
+		addMeteredBytesWithMeter(w.written, w.cumulative, w.meter, false, n)
+		return n, err
+	}
 	if w.bytesPerSec <= 0 {
 		quotaTruncated := false
 		var reservation trafficQuotaReservation
@@ -250,18 +274,24 @@ func (w *rateLimitedWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // returns, otherwise a long-lived tunnel stays invisible to the quota gate and
 // exempt from the site's speed limit for as long as it is open.
 type tunnelWriter struct {
-	dst         io.Writer
-	counter     *atomic.Int64
-	cumulative  *atomic.Int64
-	meter       *requestTrafficMeter
-	inbound     bool
-	quota       *trafficQuotaState
-	bytesPerSec int64
-	written     int64
-	start       time.Time
+	dst          io.Writer
+	counter      *atomic.Int64
+	cumulative   *atomic.Int64
+	meter        *requestTrafficMeter
+	inbound      bool
+	quota        *trafficQuotaState
+	bypassLimits bool
+	bytesPerSec  int64
+	written      int64
+	start        time.Time
 }
 
 func (t *tunnelWriter) Write(b []byte) (int, error) {
+	if t.bypassLimits {
+		n, err := t.dst.Write(b)
+		addMeteredBytesWithMeter(t.counter, t.cumulative, t.meter, t.inbound, n)
+		return n, err
+	}
 	if t.bytesPerSec <= 0 {
 		quotaTruncated := false
 		var reservation trafficQuotaReservation

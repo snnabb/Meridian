@@ -644,7 +644,8 @@ func (i *dynamicCapabilityIssuer) serve(w http.ResponseWriter, r *http.Request) 
 		transport = dynamicTransport
 	}
 	defer rollback()
-	mainVideoDirect := i.site.MainVideoStreamMode == mainVideoStreamModeDirect && (claims.Kind == dynamicCapabilityKindResource || claims.Kind == dynamicCapabilityKindManifest) && len(claims.RequiredHeaders) == 0 && isMainVideoStreamURL(target)
+	videoStream := isMainVideoStreamURL(target)
+	mainVideoDirect := i.site.MainVideoStreamMode == mainVideoStreamModeDirect && (claims.Kind == dynamicCapabilityKindResource || claims.Kind == dynamicCapabilityKindManifest) && len(claims.RequiredHeaders) == 0 && videoStream
 	if mainVideoDirect {
 		if !i.state.useCapability(token, time.Now()) {
 			writeDynamicCapabilityUnavailable(w)
@@ -811,6 +812,9 @@ func (i *dynamicCapabilityIssuer) serve(w http.ResponseWriter, r *http.Request) 
 	}
 	if resp.Body != nil {
 		defer resp.Body.Close()
+	}
+	if videoStream {
+		bypassResponseLimits(w)
 	}
 	_ = copyDynamicResponse(w, resp, r.Method)
 }

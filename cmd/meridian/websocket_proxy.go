@@ -162,12 +162,13 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, target, primaryTarg
 		meter = requestTrafficMeterFromContext(r.Context())
 	}
 	done := make(chan struct{}, 2)
+	bypass := isMainVideoStreamRequest(r)
 	go func() {
-		_, _ = io.Copy(&tunnelWriter{dst: upstreamConn, counter: &inst.bytesIn, cumulative: &inst.cumulativeBytesIn, meter: meter, inbound: true, quota: inst.quota, start: time.Now()}, clientBuf)
+		_, _ = io.Copy(&tunnelWriter{dst: upstreamConn, counter: &inst.bytesIn, cumulative: &inst.cumulativeBytesIn, meter: meter, inbound: true, quota: inst.quota, bypassLimits: bypass, start: time.Now()}, clientBuf)
 		done <- struct{}{}
 	}()
 	go func() {
-		_, _ = io.Copy(&tunnelWriter{dst: clientConn, counter: &inst.bytesOut, cumulative: &inst.cumulativeBytesOut, meter: meter, bytesPerSec: speedLimitBytes, quota: inst.quota, start: time.Now()}, upstreamReader)
+		_, _ = io.Copy(&tunnelWriter{dst: clientConn, counter: &inst.bytesOut, cumulative: &inst.cumulativeBytesOut, meter: meter, bypassLimits: bypass, bytesPerSec: speedLimitBytes, quota: inst.quota, start: time.Now()}, upstreamReader)
 		done <- struct{}{}
 	}()
 	// The first closed direction must tear down its counterpart, then both copy

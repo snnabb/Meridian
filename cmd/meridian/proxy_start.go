@@ -471,6 +471,7 @@ func (pm *ProxyManager) StartSite(site Site) error {
 		}
 
 		var rw http.ResponseWriter
+		bypass := isMainVideoStreamRequest(r)
 		if speedLimitBytes > 0 {
 			rw = &rateLimitedWriter{
 				ResponseWriter: w,
@@ -481,9 +482,10 @@ func (pm *ProxyManager) StartSite(site Site) error {
 				ctx:            r.Context(),
 				meter:          trafficMeter,
 				quota:          inst.quota,
+				bypassLimits:   bypass,
 			}
 		} else {
-			rw = &meteredWriter{ResponseWriter: w, written: &inst.bytesOut, cumulative: &inst.cumulativeBytesOut, meter: trafficMeter, quota: inst.quota}
+			rw = &meteredWriter{ResponseWriter: w, written: &inst.bytesOut, cumulative: &inst.cumulativeBytesOut, meter: trafficMeter, quota: inst.quota, bypassLimits: bypass}
 		}
 		finalProxy := http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
 			proxy.ServeHTTP(responseWriter, request)

@@ -263,7 +263,7 @@ func TestUpdateAgentSerializesJobsAndReportsFailure(t *testing.T) {
 	}
 }
 func TestDirectPlaybackInfoKeepsMetadataAndAbsolutizesMedia(t *testing.T) {
-	input := `{"MediaSources":[{"DirectStreamUrl":"/emby/Videos/1/stream?api_key=client","TranscodingUrl":"https://cloud.example/video.m3u8","RequiredHttpHeaders":{"Referer":"https://cloud.example/"}}],"ImageUrl":"/Items/1/Images/Primary"}`
+	input := `{"MediaSources":[{"DirectStreamUrl":"/emby/Videos/1/stream?api_key=client","TranscodingUrl":"https://cloud.example/video.m3u8","Path":"https://cdn.example.com/live.mpd","MediaStreams":[{"DeliveryUrl":"/Videos/1/Subtitles/2/Stream.ass","IsExternalUrl":true}],"HlsUrl":"/Videos/1/master.m3u8","RequiredHttpHeaders":{"Referer":"https://cloud.example/","X-Upstream":"/Videos/1/stream.mp4"}},{"Protocol":"File","Path":"/srv/movie.mkv","Path2":"/Videos/1/stream.mp4"}],"ImageUrl":"/Items/1/Images/Primary"}`
 	request := httptest.NewRequest(http.MethodPost, "https://origin.example/emby/Items/1/PlaybackInfo?secret=origin", nil)
 	response := &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(input)), Request: request}
 	if err := rewriteSiteStructuredResponse(response, true, nil, true, dynamicDiscoverySourcePlaybackInfo); err != nil {
@@ -274,9 +274,25 @@ func TestDirectPlaybackInfoKeepsMetadataAndAbsolutizesMedia(t *testing.T) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatal(err)
 	}
-	source := payload["MediaSources"].([]any)[0].(map[string]any)
+	sources := payload["MediaSources"].([]any)
+	source := sources[0].(map[string]any)
+	stream := source["MediaStreams"].([]any)[0].(map[string]any)
+	headers := source["RequiredHttpHeaders"].(map[string]any)
 	if source["DirectStreamUrl"] != "https://origin.example/emby/Videos/1/stream?api_key=client" || source["TranscodingUrl"] != "https://cloud.example/video.m3u8" || payload["ImageUrl"] != "/Items/1/Images/Primary" {
 		t.Fatalf("rewritten=%s", body)
+	}
+	if source["Path"] != "https://cdn.example.com/live.mpd" || source["HlsUrl"] != "https://origin.example/Videos/1/master.m3u8" {
+		t.Fatalf("manifest and HLS rewrite: Path=%v HlsUrl=%v", source["Path"], source["HlsUrl"])
+	}
+	if stream["DeliveryUrl"] != "https://origin.example/Videos/1/Subtitles/2/Stream.ass" {
+		t.Fatalf("subtitle DeliveryUrl = %v", stream["DeliveryUrl"])
+	}
+	if headers["Referer"] != "https://cloud.example/" || headers["X-Upstream"] != "/Videos/1/stream.mp4" {
+		t.Fatalf("RequiredHttpHeaders rewritten: %v", headers)
+	}
+	local := sources[1].(map[string]any)
+	if local["Path"] != "/srv/movie.mkv" || local["Path2"] != "/Videos/1/stream.mp4" {
+		t.Fatalf("file or relative Path rewritten: %v", local)
 	}
 	for _, path := range []string{"/Items/1/Images/Primary?Static=true", "/System/Info/Public?Download=true", "/Items/1/Images/Primary/stream.mp4", "/Videos/1/Subtitles/2/Stream?Static=true"} {
 		u, _ := url.Parse(path)
