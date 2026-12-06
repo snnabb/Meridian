@@ -44,15 +44,43 @@ test('upstream header rows reset fieldsets and retain an explicit action column'
   assert.match(cssSource, /\.upstream-header-row \.form-row-action\s*\{[^}]*white-space:\s*nowrap;/);
 });
 
-test('frontend assets use the current application version to bust caches', () => {
+function staticAssetCacheQueryErrors(html, version) {
+  const problems = [];
+  let seen = 0;
+  for (const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+    const raw = match[1];
+    let url;
+    try {
+      url = new URL(raw, 'https://meridian.example');
+    } catch {
+      continue;
+    }
+    if (url.origin !== 'https://meridian.example') continue;
+    const ext = path.posix.extname(url.pathname).toLowerCase();
+    if (ext !== '.js' && ext !== '.css' && ext !== '.svg') continue;
+    if (ext === '.svg' && url.search === '') continue;
+    seen++;
+    if (url.search !== `?v=${version}`) problems.push(raw);
+  }
+  if (seen === 0) problems.push('no local js or css assets');
+  return problems;
+}
+
+test('frontend assets use only the application version to bust caches', () => {
   const mainSource = fs.readFileSync(path.join(ROOT, 'cmd/meridian/main.go'), 'utf8');
   const version = mainSource.match(/var appVersion = "v([^"]+)"/)?.[1];
   assert.ok(version, 'application version is missing');
-  const assets = [...indexSource.matchAll(/(?:src|href)="([^"]+)"/g)]
-    .map(match => new URL(match[1], 'https://meridian.example'))
-    .filter(url => /\.(js|css|svg)$/.test(url.pathname) && url.searchParams.has('v'));
-  assert.ok(assets.length >= 10, 'versioned frontend assets are missing');
-  for (const asset of assets) assert.equal(asset.searchParams.get('v'), version, asset.pathname);
+  // f92e4d5 kept the release query and appended &fix=, which searchParams.get('v') accepted.
+  const historical = [
+    '<script src="/js/pages/sites.js?v=1.14.1&fix=shared-ingress"></script>',
+    '<script src="/js/pages/panel-settings.js?v=1.14.1&fix=https-entry"></script>',
+  ].join('\n');
+  assert.deepEqual(staticAssetCacheQueryErrors(historical, '1.14.1'), [
+    '/js/pages/sites.js?v=1.14.1&fix=shared-ingress',
+    '/js/pages/panel-settings.js?v=1.14.1&fix=https-entry',
+  ]);
+  const problems = staticAssetCacheQueryErrors(indexSource, version);
+  assert.deepEqual(problems, [], problems.join('; '));
 });
 
 test('desktop sidebar width and content offset share the expanded state', () => {
