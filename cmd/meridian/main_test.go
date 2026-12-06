@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -1418,10 +1419,8 @@ func TestMobileModalKeepsBodyScrollableAndActionsVisible(t *testing.T) {
 		t.Error("app must reveal the authenticated shell or login form after the auth check")
 	}
 	cacheVersion := strings.TrimPrefix(appVersion, "v")
-	for _, asset := range []string{"/js/form-validation.js?v=" + cacheVersion, "/css/style.css?v=" + cacheVersion, "/js/pages/sites.js?v=" + cacheVersion, "/js/pages/request-logs.js?v=" + cacheVersion, "/js/app.js?v=" + cacheVersion} {
-		if !strings.Contains(string(indexHTML), asset) {
-			t.Errorf("index must cache-bust updated asset %q", asset)
-		}
+	if problems := staticAssetCacheQueryErrors(string(indexHTML), cacheVersion); len(problems) > 0 {
+		t.Errorf("index must cache-bust local assets with exactly ?v=%s and no extra parameters: %s", cacheVersion, strings.Join(problems, "; "))
 	}
 	if strings.Contains(string(indexHTML), "fonts.googleapis.com") || strings.Contains(string(indexHTML), "fonts.gstatic.com") {
 		t.Error("index must not request fonts blocked by the Content-Security-Policy")
@@ -1449,6 +1448,69 @@ func TestStaticHandlerDisablesCaching(t *testing.T) {
 	}
 }
 
+var htmlAssetAttributePattern = regexp.MustCompile(`(?:src|href)="([^"]+)"`)
+
+// staticAssetCacheQueryErrors reports local JavaScript and stylesheet URLs, and
+// versioned SVG URLs, whose query is not exactly v=<version>. An unversioned
+// SVG (the in-page logo) is left alone. Extra parameters such as &fix= are
+// rejected, which is the bypass left in place by f92e4d5.
+func staticAssetCacheQueryErrors(html, version string) []string {
+	if version == "" {
+		return []string{"cache version is empty"}
+	}
+	var problems []string
+	seen := 0
+	for _, match := range htmlAssetAttributePattern.FindAllStringSubmatch(html, -1) {
+		raw := match[1]
+		parsed, err := url.Parse(raw)
+		if err != nil || parsed.IsAbs() || parsed.Host != "" {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(parsed.Path))
+		switch ext {
+		case ".js", ".css":
+		case ".svg":
+			if parsed.RawQuery == "" {
+				continue
+			}
+		default:
+			continue
+		}
+		seen++
+		if parsed.RawQuery != "v="+version {
+			problems = append(problems, raw)
+		}
+	}
+	if seen == 0 {
+		return []string{"no local js or css assets"}
+	}
+	return problems
+}
+
+func TestStaticAssetCacheQueryRejectsPastBypass(t *testing.T) {
+	// f92e4d5 kept ?v=1.14.1 and appended &fix=, so a substring search for the
+	// version still passed.
+	historical := `<script src="/js/pages/sites.js?v=1.14.1&fix=shared-ingress"></script>
+<script src="/js/pages/panel-settings.js?v=1.14.1&fix=https-entry"></script>`
+	problems := staticAssetCacheQueryErrors(historical, "1.14.1")
+	if len(problems) != 2 {
+		t.Fatalf("ad-hoc cache busters from f92e4d5 were not rejected: %v", problems)
+	}
+
+	// 4139e5f updated the asset test to accept two revisions in one document.
+	mixed := `<link rel="stylesheet" href="/css/style.css?v=1.8.2">
+<script src="/js/pages/sites.js?v=1.8.1"></script>`
+	problems = staticAssetCacheQueryErrors(mixed, "1.8.2")
+	if len(problems) != 1 || !strings.Contains(problems[0], "/js/pages/sites.js?v=1.8.1") {
+		t.Fatalf("mixed cache revisions were not rejected: %v", problems)
+	}
+
+	exact := `<script src="/js/app.js?v=1.8.2"></script><img src="/favicon.svg" alt="">`
+	if problems = staticAssetCacheQueryErrors(exact, "1.8.2"); len(problems) != 0 {
+		t.Fatalf("exact cache revision was rejected: %v", problems)
+	}
+}
+
 func TestSourceVersionMetadataIsConsistent(t *testing.T) {
 	cacheVersion := strings.TrimPrefix(appVersion, "v")
 	for path, expected := range map[string]string{
@@ -1464,8 +1526,10 @@ func TestSourceVersionMetadataIsConsistent(t *testing.T) {
 		if !strings.Contains(string(content), expected) {
 			t.Errorf("%s must contain %q", path, expected)
 		}
-		if path == "web/static/index.html" && !strings.Contains(string(content), "?v="+cacheVersion) {
-			t.Errorf("%s must use cache revision %s", path, cacheVersion)
+		if path == "web/static/index.html" {
+			if problems := staticAssetCacheQueryErrors(string(content), cacheVersion); len(problems) > 0 {
+				t.Errorf("%s must use cache revision %s with no extra parameters: %s", path, cacheVersion, strings.Join(problems, "; "))
+			}
 		}
 	}
 }
