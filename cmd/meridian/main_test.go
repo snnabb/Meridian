@@ -1418,7 +1418,7 @@ func TestMobileModalKeepsBodyScrollableAndActionsVisible(t *testing.T) {
 		t.Error("app must reveal the authenticated shell or login form after the auth check")
 	}
 	cacheVersion := strings.TrimPrefix(appVersion, "v")
-	for _, asset := range []string{"/js/theme.js?v=" + cacheVersion, "/js/form-validation.js?v=" + cacheVersion, "/css/style.css?v=" + cacheVersion, "/js/pages/sites.js?v=" + cacheVersion, "/js/pages/request-logs.js?v=" + cacheVersion, "/js/app.js?v=" + cacheVersion} {
+	for _, asset := range []string{"/js/form-validation.js?v=" + cacheVersion, "/css/style.css?v=" + cacheVersion, "/js/pages/sites.js?v=" + cacheVersion, "/js/pages/request-logs.js?v=" + cacheVersion, "/js/app.js?v=" + cacheVersion} {
 		if !strings.Contains(string(indexHTML), asset) {
 			t.Errorf("index must cache-bust updated asset %q", asset)
 		}

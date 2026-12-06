@@ -228,12 +228,11 @@ function drawTrafficChart(logs, hours) {
   const pad = { top: 20, right: 54, bottom: 38, left: 62 };
   const chartWidth = Math.max(1, w - pad.left - pad.right);
   const chartHeight = Math.max(1, h - pad.top - pad.bottom);
-  const lightTheme = document.documentElement && document.documentElement.getAttribute('data-theme') === 'light';
-  const gridColor = lightTheme ? 'rgba(15,23,42,.09)' : 'rgba(255,255,255,.07)';
-  const labelColor = lightTheme ? 'rgba(71,85,105,.88)' : 'rgba(203,213,225,.72)';
-  const inboundColor = lightTheme ? '#2563eb' : '#60a5fa';
-  const outboundColor = lightTheme ? '#0891b2' : '#22d3ee';
-  const requestColor = lightTheme ? '#9333ea' : '#c084fc';
+  const gridColor = 'rgba(255,255,255,.07)';
+  const labelColor = 'rgba(203,213,225,.72)';
+  const inboundColor = '#60a5fa';
+  const outboundColor = '#22d3ee';
+  const requestColor = '#c084fc';
   const minuteSeries = buildMinuteTrafficSeries(logs, hours, Date.now());
   const maxPoints = Math.max(48, Math.min(360, Math.floor(chartWidth / 3)));
   const series = compactTrafficSeries(minuteSeries, maxPoints);
@@ -319,8 +318,4 @@ window.addEventListener('resize', () => {
     const canvas = document.getElementById('trafficChart');
     if (canvas) loadTrafficChart();
   }
-});
-
-window.addEventListener('meridian-theme-change', () => {
-  if (Router.current === 'traffic' && document.getElementById('trafficChart')) loadTrafficChart();
 });

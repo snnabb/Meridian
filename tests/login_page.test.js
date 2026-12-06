@@ -25,9 +25,9 @@ test('login failures show Chinese credential and rate-limit messages', () => {
   assert.match(app, /Toast\.error\(loginErrorMessage\(err\)\)/);
 });
 
-test('error notifications keep red text after the shared toast theme override', () => {
-  const sharedToastRule = css.lastIndexOf('.toast,\nhtml[data-theme="light"] .toast');
-  const errorToastRule = css.lastIndexOf('.toast.error,\nhtml[data-theme="light"] .toast.error');
+test('error notifications keep red text after the shared toast rule', () => {
+  const sharedToastRule = css.indexOf('.toast {');
+  const errorToastRule = css.indexOf('.toast.error {');
   assert.ok(sharedToastRule >= 0);
   assert.ok(errorToastRule > sharedToastRule);
   assert.match(css.slice(errorToastRule, errorToastRule + 180), /color:\s*var\(--red\)/);
