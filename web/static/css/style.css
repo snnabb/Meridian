@@ -62,31 +62,6 @@
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23949cab' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
-/* Kept for older saved theme preferences and embedded clients. */
-html[data-theme="light"] {
-  color-scheme: light;
-  --black: #f5f6f8;
-  --panel: #fff;
-  --panel-soft: #f8f9fb;
-  --panel-raised: #eef1f5;
-  --surface: rgba(20, 30, 50, 0.035);
-  --surface-hover: rgba(20, 30, 50, 0.06);
-  --surface-active: rgba(20, 30, 50, 0.1);
-  --glass: #fff;
-  --glass-border: #e1e5eb;
-  --white: #1a2230;
-  --white-87: #374151;
-  --white-60: #657083;
-  --white-38: #778190;
-  --white-12: rgba(20, 30, 50, 0.12);
-  --blue: #326fcd;
-  --button-blue: #3978dc;
-  --green: #238561;
-  --red: #c84d58;
-  --orange: #996c27;
-  --teal: #287f99;
-  --purple: #8060be;
-}
 
 /* Foundation */
 *,
@@ -1114,9 +1089,6 @@ input:-webkit-autofill {
   color: var(--white-38);
   font-size: 12px;
   letter-spacing: 0.05em;
-}
-.theme-toggle {
-  display: none;
 }
 .sidebar-backdrop {
   display: none;
@@ -3592,8 +3564,7 @@ body.is-site-dragging {
   max-width: min(420px, calc(100vw - 40px));
   pointer-events: none;
 }
-.toast,
-html[data-theme="light"] .toast {
+.toast {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3620,8 +3591,7 @@ html[data-theme="light"] .toast {
 .toast.info {
   color: var(--blue);
 }
-.toast.error,
-html[data-theme="light"] .toast.error {
+.toast.error {
   color: var(--red);
   border-color: color-mix(in srgb, var(--red) 30%, var(--glass-border));
 }

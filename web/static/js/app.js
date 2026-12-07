@@ -35,14 +35,6 @@
     setup_token_required: false,
   };
 
-  // Enforce dark-only theme; theme.js handles the initial apply but clear any
-  // stale light-mode preference from localStorage to avoid a flash on reload.
-  try { if (window.localStorage) window.localStorage.removeItem('meridian-theme'); } catch (_) {}
-  if (document.documentElement) {
-    document.documentElement.setAttribute('data-theme', 'dark');
-    document.documentElement.style.colorScheme = 'dark';
-  }
-
   function resetModalScroll() {
     const overlay = document.getElementById('modal-overlay');
     const modal = document.getElementById('modal');
